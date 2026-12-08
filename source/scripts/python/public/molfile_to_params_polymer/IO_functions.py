@@ -28,6 +28,17 @@ if not hasattr(__builtins__, "all"):
         return True
 
 # Lookup functions for parent residues
+def pdbAtomNameField(name):
+    """Render an atom name into the four columns a PDB ATOM record allocates it.
+
+    pdb_name carries a leading space for names shorter than four characters, so a genuine
+    four character name such as CLL1 arrives here as " CLL1" and the "%-4.4s" below truncates
+    it to " CLL". The params file still refers to CLL1, so any consumer that looks the atom up
+    by name in this PDB fails to find it.
+    """
+    stripped = name.strip()
+    return stripped[:4] if len(stripped) >= 4 else " %-3s" % stripped
+
 def map_parent_resnames_three_to_one( key):
     d = {
         'GLY':'G',
@@ -496,6 +507,13 @@ def write_poly_param_file(f, molfile, name, frag_id, peptoid, parent):
     for line in molfile.footer:
         if line.startswith("M  POLY_PROPERTIES"):
             properties_list = line.split()[2:]
+    #TYPE POLYMER is written unconditionally above, but the PROPERTIES line comes only from a
+    #POLY_PROPERTIES instruction in the molfile. Without one the residue is a polymer by TYPE
+    #and carries no POLYMER property, so code that selects on the property -- rather than on
+    #the type -- cannot see it. Supply the minimum rather than emitting an empty line.
+    if not properties_list:
+        properties_list = ["PROTEIN", "POLYMER"]
+        print("WARNING: no POLY_PROPERTIES instruction found; defaulting to PROTEIN POLYMER")
     f.write("PROPERTIES")
     for p in properties_list: f.write(" %s" % p)
     f.write("\n")
@@ -602,10 +620,10 @@ def write_ligand_pdb(f, molfile_tmpl, molfile_xyz, resname, ctr=None, chain_id='
             atom_num += 1
             if len(frag_ids) == 1 and len(resname) > 2 and atom_tmpl.poly_ignore == False:
                 f.write("HETATM%5i %-4.4s %3.3s %1s%4i    %8.3f%8.3f%8.3f%6.2f%6.2f          %2.2s  \n"
-                    % (atom_num, atom_tmpl.pdb_name, resname,          chain_id, frag_id, xyz.x, xyz.y, xyz.z, 1.0, 20.0, atom_tmpl.elem))
+                    % (atom_num, pdbAtomNameField(atom_tmpl.pdb_name), resname,          chain_id, frag_id, xyz.x, xyz.y, xyz.z, 1.0, 20.0, atom_tmpl.elem))
             else:
                 f.write("HETATM%5i %-4.4s %2.2s%1i %1s%4i    %8.3f%8.3f%8.3f%6.2f%6.2f          %2.2s  \n"
-                    % (atom_num, atom_tmpl.pdb_name, resname, frag_id, chain_id, frag_id, xyz.x, xyz.y, xyz.z, 1.0, 20.0, atom_tmpl.elem))
+                    % (atom_num, pdbAtomNameField(atom_tmpl.pdb_name), resname, frag_id, chain_id, frag_id, xyz.x, xyz.y, xyz.z, 1.0, 20.0, atom_tmpl.elem))
     f.write("TER"+(" "*77)+"\n")
     f.close()
 

@@ -222,6 +222,7 @@ def assign_rosetta_types(atoms):
         elif "ZN" == a.elem: a.ros_type = "Zn2p"
         elif "B" == a.elem: a.ros_type = "Bsp2"
         elif "SE" == a.elem: a.ros_type = "Se  "
+        elif "SI" == a.elem: a.ros_type = "Si  "
         else: raise ValueError("Unknown element '%s'" % a.elem)
 
 def assign_mm_types(atoms, peptoid):
@@ -776,6 +777,8 @@ def assign_partial_charges(atoms, partial_charges, net_charge=0.0):
             "Na1p" : 1.000,
             "K1p " : 1.000,
             "Bsp2" : 0.020,
+            "Si  " : 0.570,  # silicon is the electropositive end of a Si-C bond
+            "Se  " : -0.090, # as for sulfur, which this table already does for Oaro
             "VIRT" : 0.000,
         }
 
