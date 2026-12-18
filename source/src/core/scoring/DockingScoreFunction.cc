@@ -166,6 +166,8 @@ template< class Archive >
 void
 core::scoring::DockingScoreFunction::save( Archive & arc ) const {
 	arc( cereal::base_class< core::scoring::ScoreFunction >( this ) );
+	arc( CEREAL_NVP( warned_on_minimization_ ) ); // bool
+	arc( CEREAL_NVP( warned_on_packing_ ) ); // bool
 }
 
 /// @brief Automatically generated deserialization method
@@ -173,6 +175,8 @@ template< class Archive >
 void
 core::scoring::DockingScoreFunction::load( Archive & arc ) {
 	arc( cereal::base_class< core::scoring::ScoreFunction >( this ) );
+	arc( warned_on_minimization_ ); // bool
+	arc( warned_on_packing_ ); // bool
 }
 
 SAVE_AND_LOAD_SERIALIZABLE( core::scoring::DockingScoreFunction );
