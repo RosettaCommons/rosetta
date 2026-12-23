@@ -9,6 +9,7 @@ from copy import deepcopy
 try:
     from rdkit import Chem
     from rdkit.Chem import AllChem
+    from rdkit.Chem import rdMolTransforms
     from rdkit import rdBase as rdb
 except:
     print("RDKit must be installed to run this script.  Please install RDKit (version 2022.09.5 preferred) into your python environment.")
@@ -45,6 +46,35 @@ def parseArgs(argv):
                         default=False,
                         help="If specified, no geometry optimization or conformer generation will occur. MUST be used with --dip.")
     return parser.parse_args()
+
+#Determine L/D from geometry rather than from the CIP code.
+#
+#The CIP descriptor and the amino acid L/D convention agree only while the sidechain ranks
+#below the carboxyl in CIP priority. Where a substituent on the alpha carbon outranks it --
+#sulfur or selenium on the beta carbon being the common case, cysteine the textbook one --
+#the descriptor flips while the configuration does not, so mapping S to L and R to D assigns
+#the wrong flag. Rosetta selects the D or L rama_prepro table from this property, so the
+#residue is then scored against the mirror image backbone propensity.
+#
+#The sign of the N-CA-C-CB improper dihedral is convention free and does not depend on
+#substituent priorities. L-alanine, L-cysteine and L-serine all sit near -122 degrees.
+#dipmol has been through geomOptimize by the time this is called, so it carries a conformer.
+def determineChirality(dipmol, backbone, nCbb):
+    nIdx = backbone[4+nCbb]
+    caIdx = backbone[3+nCbb]
+    cIdx = backbone[2]
+    sidechain = [nbr.GetIdx() for nbr in dipmol.GetAtomWithIdx(caIdx).GetNeighbors()
+                 if nbr.GetIdx() not in (nIdx, cIdx) and nbr.GetAtomicNum() > 1]
+    #Glycine has no sidechain heavy atom; an alpha,alpha-disubstituted residue has two, and
+    #which one counts as "the" sidechain decides the sign, so neither can be assigned here.
+    if len(sidechain) != 1:
+        return ""
+    if dipmol.GetNumConformers() == 0:
+        print("WARNING: no conformer available, cannot assign L_AA/D_AA from geometry")
+        return ""
+    angle = rdMolTransforms.GetDihedralDeg(dipmol.GetConformer(), nIdx, caIdx, cIdx,
+                                           sidechain[0])
+    return " L_AA" if angle < 0 else " D_AA"
 
 #Write atom assignments in molecule SDF for m2pp to read
 def generateInstructions(dipmol, nCbb):
@@ -91,14 +121,7 @@ def generateInstructions(dipmol, nCbb):
     else:
         properties += " ALIPHATIC"
 
-    #Note: this doesn't work for cysteine because of the difference between R/S and L/R
-    chirals = Chem.FindMolChiralCenters(dipmol)
-    for c in chirals:
-        if c[0] == backbone[3+nCbb]:
-            if c[1] == "S":
-                properties += " L_AA"
-            elif c[1] == "R":
-                properties += " D_AA"
+    properties += determineChirality(dipmol, backbone, nCbb)
     
     if Chem.GetFormalCharge(dipmol) > 0:
         properties += " CHARGED POSITIVE_CHARGE"
@@ -394,14 +417,21 @@ def fakeRotLib(pdbrot, params):
     #Read chi angles from params
     f = open(params)
     chis = []
+    protonChiIndices = []
     for line in f:
         if line[:3] == "CHI":
             parts = line.strip().split()
             chis.append(parts[2:])
-        #Oops! The last chi was actually a proton chi, get rid of it
         elif line[:10] == "PROTON_CHI":
-            chis.pop()
+            #A PROTON_CHI line names the chi it applies to. Discarding the last entry instead
+            #assumes the proton chi are the highest numbered, so a params declaring e.g.
+            #PROTON_CHI 1 drops the wrong torsion and the rotamer library is then built on
+            #chi the residue does not have. The count still matches, so it loads silently.
+            protonChiIndices.append(int(line.strip().split()[1]))
     f.close()
+    for idx in sorted(protonChiIndices, reverse=True):
+        if 1 <= idx <= len(chis):
+            chis.pop(idx-1)
             
     if len(chis) == 0:
         print("Rotlib can't be built, sidechain has no chi's")
